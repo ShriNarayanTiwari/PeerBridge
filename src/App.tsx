@@ -13,6 +13,7 @@ import { TutorProfilePage } from './components/TutorProfilePage.tsx';
 import { RequestSessionPage } from './components/RequestSessionPage.tsx';
 import { MySessionsPage } from './components/MySessionsPage.tsx';
 import { BecomeTutorPage } from './components/BecomeTutorPage.tsx';
+import { AdminPage } from './components/AdminPage.tsx';
 
 type RouteState =
   | { view: 'welcome' }
@@ -20,7 +21,8 @@ type RouteState =
   | { view: 'tutor'; tutorId: string }
   | { view: 'request'; tutorId: string; slotId?: number }
   | { view: 'sessions' }
-  | { view: 'become-tutor' };
+  | { view: 'become-tutor' }
+  | { view: 'admin' };
 
 function parseLocation(pathname: string, search: string): RouteState {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
@@ -37,6 +39,9 @@ function parseLocation(pathname: string, search: string): RouteState {
   }
   if (cleanPath === '/become-a-tutor') {
     return { view: 'become-tutor' };
+  }
+  if (cleanPath === '/admin') {
+    return { view: 'admin' };
   }
 
   const requestMatch = cleanPath.match(/^\/tutors\/([^/]+)\/request$/);
@@ -109,7 +114,9 @@ function PeerBridgeApp() {
       ? 'sessions'
       : route.view === 'become-tutor'
         ? 'become-tutor'
-        : 'find';
+        : route.view === 'admin'
+          ? 'admin'
+          : 'find';
 
   const breadcrumb =
     route.view === 'find'
@@ -120,7 +127,9 @@ function PeerBridgeApp() {
           ? 'PeerBridge / Find Tutors / Request Session'
           : route.view === 'sessions'
             ? 'PeerBridge / My Sessions'
-            : 'PeerBridge / Become a Tutor';
+            : route.view === 'admin'
+              ? 'PeerBridge / Admin'
+              : 'PeerBridge / Become a Tutor';
 
   return (
     <Layout
@@ -170,6 +179,8 @@ function PeerBridgeApp() {
       )}
 
       {route.view === 'become-tutor' && <BecomeTutorPage onNotify={notify} />}
+
+      {route.view === 'admin' && <AdminPage onGoHome={() => navigate('/')} />}
     </Layout>
   );
 }

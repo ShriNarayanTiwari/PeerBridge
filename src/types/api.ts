@@ -105,3 +105,67 @@ export interface SmartMatchResponseDTO {
   badge: string | null;
   matches: SmartMatchItemDTO[];
 }
+
+export type AdminTableName = 'profiles' | 'skills' | 'slots' | 'requests' | 'feedback';
+
+export interface AdminTableCountsDTO {
+  total: number;
+  demo: number;
+  real: number;
+}
+
+export interface AdminOverviewDTO {
+  counts: {
+    profiles: AdminTableCountsDTO;
+    skills: AdminTableCountsDTO;
+    slots: AdminTableCountsDTO;
+    requests: AdminTableCountsDTO;
+    feedback: AdminTableCountsDTO;
+  };
+  requestsByStatus: {
+    pending: number;
+    accepted: number;
+    declined: number;
+    completed: number;
+  };
+  overallAverageRating: number | null;
+  totalReviews: number;
+}
+
+export interface AdminTablePageDTO {
+  table: AdminTableName;
+  columns: string[];
+  rows: Array<Record<string, string | number | boolean | null>>;
+  page: number;
+  pageSize: number;
+  totalRows: number;
+  totalPages: number;
+  search: string;
+}
+
+export interface AdminReviewRowDTO {
+  id: number;
+  requestId: number;
+  tutorId: string;
+  tutorName: string;
+  learnerName: string;
+  rating: number;
+  comment: string;
+  isDemo: boolean;
+  createdAt: string;
+}
+
+export interface AdminTutorRatingSummaryDTO {
+  tutorId: string;
+  tutorName: string;
+  isDemo: boolean;
+  averageRating: number;
+  reviewCount: number;
+}
+
+export interface AdminRatingsDTO {
+  overallAverageRating: number | null;
+  totalReviews: number;
+  reviews: AdminReviewRowDTO[];
+  tutorSummaries: AdminTutorRatingSummaryDTO[];
+}

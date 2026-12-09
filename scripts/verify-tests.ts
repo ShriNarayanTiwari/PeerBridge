@@ -18,12 +18,19 @@ interface TestResult {
 }
 
 const TEST_USERS: Record<string, AuthenticatedUser> = {
-  'token-tutor': { uid: 'test_verify_tutor', name: 'Test Tutor', email: 'tutor@test.local' },
-  'token-learner-a': { uid: 'test_verify_learner_a', name: 'Test Learner A', email: 'la@test.local' },
-  'token-learner-b': { uid: 'test_verify_learner_b', name: 'Test Learner B', email: 'lb@test.local' },
-  'token-learner-c': { uid: 'test_verify_learner_c', name: 'Test Learner C', email: 'lc@test.local' },
-  'token-outsider': { uid: 'test_verify_outsider', name: 'Test Outsider', email: 'out@test.local' },
-  'token-nameless': { uid: 'test_verify_nameless', name: '', email: 'nameless@test.local' },
+  'token-tutor': { uid: 'test_verify_tutor', name: 'Test Tutor', email: 'tutor@test.local', emailVerified: true },
+  'token-learner-a': { uid: 'test_verify_learner_a', name: 'Test Learner A', email: 'la@test.local', emailVerified: true },
+  'token-learner-b': { uid: 'test_verify_learner_b', name: 'Test Learner B', email: 'lb@test.local', emailVerified: true },
+  'token-learner-c': { uid: 'test_verify_learner_c', name: 'Test Learner C', email: 'lc@test.local', emailVerified: true },
+  'token-outsider': { uid: 'test_verify_outsider', name: 'Test Outsider', email: 'out@test.local', emailVerified: true },
+  'token-nameless': { uid: 'test_verify_nameless', name: '', email: 'nameless@test.local', emailVerified: true },
+  'token-admin': { uid: 'test_verify_admin', name: 'Test Admin', email: 'admin.owner@test.local', emailVerified: true },
+  'token-unverified-admin': {
+    uid: 'test_verify_unverified_admin',
+    name: 'Unverified Admin',
+    email: 'admin.owner@test.local',
+    emailVerified: false,
+  },
 };
 
 const TEST_UIDS = Object.values(TEST_USERS).map((u) => u.uid);
@@ -860,6 +867,164 @@ async function main() {
         passed: false,
         reason: err instanceof Error ? err.message : String(err),
       });
+    }
+
+    // TEST 9: Read-only Admin access (401/403, email_verified, unset ADMIN_EMAILS, server cap, no secrets)
+    const originalAdminEmails = process.env.ADMIN_EMAILS;
+    try {
+      const configuredAdminEmails = '  Admin.Owner@Test.Local , second.admin@test.local ';
+      process.env.ADMIN_EMAILS = configuredAdminEmails;
+
+      // 1) Unauthenticated -> 401 on all /api/admin routes
+      for (const path of [
+        '/api/admin/me',
+        '/api/admin/overview',
+        '/api/admin/tables/profiles',
+        '/api/admin/ratings',
+      ]) {
+        const res = await apiFetch(baseUrl, path);
+        assert.equal(res.status, 401, `Unauthenticated ${path} must return 401`);
+      }
+
+      // 2) Non-admin verified user -> /api/admin/me isAdmin=false, admin data routes -> 403
+      const nonAdminMe = await apiFetch(baseUrl, '/api/admin/me', { token: 'token-learner-a' });
+      assert.equal(nonAdminMe.status, 200);
+      assert.deepEqual(nonAdminMe.data, { isAdmin: false });
+      for (const path of ['/api/admin/overview', '/api/admin/tables/profiles', '/api/admin/ratings']) {
+        const res = await apiFetch(baseUrl, path, { token: 'token-learner-a' });
+        assert.equal(res.status, 403, `Non-admin ${path} must return 403`);
+      }
+
+      // 3) Unverified email even if listed in ADMIN_EMAILS -> isAdmin=false & 403
+      const unverifiedMe = await apiFetch(baseUrl, '/api/admin/me', {
+        token: 'token-unverified-admin',
+      });
+      assert.equal(unverifiedMe.status, 200);
+      assert.deepEqual(unverifiedMe.data, { isAdmin: false });
+      const unverifiedOverview = await apiFetch(baseUrl, '/api/admin/overview', {
+        token: 'token-unverified-admin',
+      });
+      assert.equal(unverifiedOverview.status, 403, 'Unverified admin email must return 403');
+
+      // 4) Verified admin (case-insensitive match) -> allowed
+      const adminMe = await apiFetch(baseUrl, '/api/admin/me', { token: 'token-admin' });
+      assert.equal(adminMe.status, 200);
+      assert.deepEqual(adminMe.data, { isAdmin: true });
+
+      const overviewRes = await apiFetch(baseUrl, '/api/admin/overview', { token: 'token-admin' });
+      assert.equal(overviewRes.status, 200);
+      assert(overviewRes.data.counts?.profiles?.total >= 50, 'Overview must return profile counts');
+      assert(
+        typeof overviewRes.data.requestsByStatus?.completed === 'number',
+        'Overview must return requests grouped by status'
+      );
+
+      const ratingsRes = await apiFetch(baseUrl, '/api/admin/ratings', { token: 'token-admin' });
+      assert.equal(ratingsRes.status, 200);
+      assert(Array.isArray(ratingsRes.data.reviews), 'Ratings must include feedback rows');
+      assert(
+        Array.isArray(ratingsRes.data.tutorSummaries),
+        'Ratings must include per-tutor rating summaries'
+      );
+
+      // 5) Data viewer: all 5 tables, page-size capped at 25, invalid table 400, SQL-safe search
+      const tablePayloads: unknown[] = [];
+      for (const tableName of ['profiles', 'skills', 'slots', 'requests', 'feedback']) {
+        const tableRes = await apiFetch(
+          baseUrl,
+          `/api/admin/tables/${tableName}?page=1&pageSize=100`,
+          { token: 'token-admin' }
+        );
+        assert.equal(tableRes.status, 200, `Admin table ${tableName} must return 200`);
+        assert.equal(tableRes.data.pageSize, 25, 'Server must cap pageSize at 25');
+        assert(
+          Array.isArray(tableRes.data.rows) && tableRes.data.rows.length <= 25,
+          `Table ${tableName} must return at most 25 rows`
+        );
+        tablePayloads.push(tableRes.data);
+      }
+
+      const invalidTableRes = await apiFetch(baseUrl, '/api/admin/tables/users', {
+        token: 'token-admin',
+      });
+      assert.equal(invalidTableRes.status, 400, 'Invalid table name must return 400');
+
+      const sqliSearchRes = await apiFetch(
+        baseUrl,
+        `/api/admin/tables/profiles?search=${encodeURIComponent("' OR 1=1 --")}`,
+        { token: 'token-admin' }
+      );
+      assert.equal(sqliSearchRes.status, 200, 'SQL-like search input must execute safely');
+      assert.equal(
+        sqliSearchRes.data.rows.length,
+        0,
+        'Parameterized search must not evaluate SQL injection payload'
+      );
+
+      // 6) Secret safety: no ADMIN_EMAILS, DB credentials, API keys, or tokens in any admin response
+      const combinedResponseText = JSON.stringify({
+        adminMe: adminMe.data,
+        overview: overviewRes.data,
+        ratings: ratingsRes.data,
+        tables: tablePayloads,
+      });
+      const forbiddenSecrets = [
+        configuredAdminEmails.trim(),
+        'admin.owner@test.local',
+        'second.admin@test.local',
+        process.env.SQL_PASSWORD,
+        process.env.SQL_USER,
+        process.env.SQL_HOST,
+        process.env.GEMINI_API_KEY,
+        'Bearer ',
+        'token-admin',
+      ].filter((s): s is string => typeof s === 'string' && s.trim().length > 0);
+
+      for (const secret of forbiddenSecrets) {
+        assert.equal(
+          combinedResponseText.toLowerCase().includes(secret.toLowerCase()),
+          false,
+          'Admin API response must never leak secrets, credentials, or ADMIN_EMAILS'
+        );
+      }
+
+      // 7) Empty or unset ADMIN_EMAILS -> nobody is an admin (403)
+      process.env.ADMIN_EMAILS = '';
+      const emptyEnvMe = await apiFetch(baseUrl, '/api/admin/me', { token: 'token-admin' });
+      assert.equal(emptyEnvMe.status, 200);
+      assert.deepEqual(emptyEnvMe.data, { isAdmin: false });
+      const emptyEnvOverview = await apiFetch(baseUrl, '/api/admin/overview', {
+        token: 'token-admin',
+      });
+      assert.equal(emptyEnvOverview.status, 403, 'Empty ADMIN_EMAILS must return 403');
+
+      delete process.env.ADMIN_EMAILS;
+      const unsetEnvMe = await apiFetch(baseUrl, '/api/admin/me', { token: 'token-admin' });
+      assert.equal(unsetEnvMe.status, 200);
+      assert.deepEqual(unsetEnvMe.data, { isAdmin: false });
+      const unsetEnvTable = await apiFetch(baseUrl, '/api/admin/tables/profiles', {
+        token: 'token-admin',
+      });
+      assert.equal(unsetEnvTable.status, 403, 'Unset ADMIN_EMAILS must return 403');
+
+      results.push({
+        name: '9. Read-only Admin access & secret safety',
+        passed: true,
+        reason:
+          'Verified admin allowed (verified email, case-insensitive), non-admin/unverified 403, unauthenticated 401, empty/unset ADMIN_EMAILS 403, 25-row cap, SQL-safe search, and zero secrets in responses.',
+      });
+    } catch (err) {
+      results.push({
+        name: '9. Read-only Admin access & secret safety',
+        passed: false,
+        reason: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      if (originalAdminEmails === undefined) {
+        delete process.env.ADMIN_EMAILS;
+      } else {
+        process.env.ADMIN_EMAILS = originalAdminEmails;
+      }
     }
   } finally {
     await cleanupTestUsers();

@@ -1,4 +1,8 @@
 import type {
+  AdminOverviewDTO,
+  AdminRatingsDTO,
+  AdminTableName,
+  AdminTablePageDTO,
   AvailabilityPreset,
   FeedbackDTO,
   MyProfileResponseDTO,
@@ -333,5 +337,30 @@ export const api = {
       token
     );
     return data.feedback;
+  },
+
+  async getAdminMe(token: string): Promise<{ isAdmin: boolean }> {
+    return await requestJson<{ isAdmin: boolean }>('/api/admin/me', {}, token);
+  },
+
+  async getAdminOverview(token: string): Promise<AdminOverviewDTO> {
+    return await requestJson<AdminOverviewDTO>('/api/admin/overview', {}, token);
+  },
+
+  async getAdminTable(
+    token: string,
+    params: { table: AdminTableName; search?: string; page?: number; pageSize?: number }
+  ): Promise<AdminTablePageDTO> {
+    const query = new URLSearchParams();
+    if (params.search?.trim()) query.set('search', params.search.trim());
+    if (params.page && params.page > 0) query.set('page', String(params.page));
+    if (params.pageSize && params.pageSize > 0) query.set('pageSize', String(params.pageSize));
+    const qs = query.toString();
+    const url = `/api/admin/tables/${encodeURIComponent(params.table)}${qs ? `?${qs}` : ''}`;
+    return await requestJson<AdminTablePageDTO>(url, {}, token);
+  },
+
+  async getAdminRatings(token: string): Promise<AdminRatingsDTO> {
+    return await requestJson<AdminRatingsDTO>('/api/admin/ratings', {}, token);
   },
 };

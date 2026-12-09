@@ -116,7 +116,7 @@ const LEARNER_GROUPS = [
 ];
 
 export function WelcomePage({ onNavigate }: WelcomePageProps) {
-  const { user, loading: authLoading, signInWithGoogle, signOut } = useAuth();
+  const { user, loading: authLoading, isAdmin, signInWithGoogle, signOut } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -177,6 +177,15 @@ export function WelcomePage({ onNavigate }: WelcomePageProps) {
             >
               About
             </a>
+            {isAdmin && (
+              <a
+                href="/admin"
+                onClick={(e) => handleLinkClick(e, '/admin')}
+                className="text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-indigo-200 whitespace-nowrap shrink-0"
+              >
+                Admin
+              </a>
+            )}
           </nav>
 
           {/* Actions & Mobile Menu Button */}
@@ -287,6 +296,15 @@ export function WelcomePage({ onNavigate }: WelcomePageProps) {
               >
                 Become a Tutor
               </a>
+              {isAdmin && (
+                <a
+                  href="/admin"
+                  onClick={(e) => handleLinkClick(e, '/admin')}
+                  className="block px-3 py-3 rounded-lg text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/15"
+                >
+                  Admin
+                </a>
+              )}
             </nav>
             <div className="p-4 border-t border-slate-200 dark:border-slate-800">
               {user ? (

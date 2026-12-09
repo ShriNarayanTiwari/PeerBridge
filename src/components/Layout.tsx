@@ -10,6 +10,7 @@ import {
   Moon,
   RefreshCw,
   Search,
+  Shield,
   Sun,
   WifiOff,
   X,
@@ -18,7 +19,7 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { useTheme } from '../contexts/ThemeContext.tsx';
 import { pingServerHealth, subscribeNetworkStatus } from '../lib/api.ts';
 
-export type NavSection = 'home' | 'find' | 'sessions' | 'become-tutor';
+export type NavSection = 'home' | 'find' | 'sessions' | 'become-tutor' | 'admin';
 
 export interface ToastMessage {
   id: number;
@@ -43,8 +44,15 @@ export function Layout({
   onDismissToast,
   children,
 }: LayoutProps) {
-  const { user, loading: authLoading, authError, signInWithGoogle, signOut, clearAuthError } =
-    useAuth();
+  const {
+    user,
+    loading: authLoading,
+    isAdmin,
+    authError,
+    signInWithGoogle,
+    signOut,
+    clearAuthError,
+  } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -70,6 +78,7 @@ export function Layout({
     { id: 'find', path: '/tutors', label: 'Find Tutors', icon: Search },
     { id: 'sessions', path: '/sessions', label: 'My Sessions', icon: CalendarClock },
     { id: 'become-tutor', path: '/become-a-tutor', label: 'Become a Tutor', icon: GraduationCap },
+    ...(isAdmin ? [{ id: 'admin' as NavSection, path: '/admin', label: 'Admin', icon: Shield }] : []),
   ];
 
   const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, path: string) => {
@@ -276,6 +285,21 @@ export function Layout({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isAdmin && (
+              <a
+                href="/admin"
+                onClick={(e) => handleLinkClick(e, '/admin')}
+                aria-current={activeNav === 'admin' ? 'page' : undefined}
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  activeNav === 'admin'
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Admin</span>
+              </a>
+            )}
             <button
               type="button"
               onClick={toggleTheme}

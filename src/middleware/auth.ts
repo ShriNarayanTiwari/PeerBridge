@@ -5,6 +5,7 @@ import { ensureProfile } from '../db/repository.ts';
 export interface AuthenticatedUser {
   uid: string;
   email?: string;
+  emailVerified?: boolean;
   name?: string;
 }
 
@@ -19,9 +20,35 @@ export const defaultVerifyToken: TokenVerifier = async (token: string) => {
   return {
     uid: decoded.uid,
     email: decoded.email,
+    emailVerified: decoded.email_verified === true,
     name: typeof decoded.name === 'string' ? decoded.name.trim() : '',
   };
 };
+
+function parseAdminEmails(raw: string | undefined): Set<string> {
+  if (!raw || typeof raw !== 'string') return new Set();
+  const emails = raw
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0 && entry.includes('@'));
+  return new Set(emails);
+}
+
+/**
+ * Checks whether a verified user is in the server-side ADMIN_EMAILS allowlist.
+ * Requires emailVerified === true from the verified Firebase ID token.
+ * If ADMIN_EMAILS is unset or empty, nobody is an admin.
+ */
+export function isAdminUser(user: AuthenticatedUser | undefined): boolean {
+  if (!user || user.emailVerified !== true || typeof user.email !== 'string') {
+    return false;
+  }
+  const normalizedEmail = user.email.trim().toLowerCase();
+  if (!normalizedEmail) return false;
+  const allowlist = parseAdminEmails(process.env.ADMIN_EMAILS);
+  if (allowlist.size === 0) return false;
+  return allowlist.has(normalizedEmail);
+}
 
 export function createAuthMiddleware(verifyToken: TokenVerifier = defaultVerifyToken) {
   const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -52,6 +79,21 @@ export function createAuthMiddleware(verifyToken: TokenVerifier = defaultVerifyT
     }
   };
 
+  const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({
+        error: 'Authentication required. Please sign in with Google to continue.',
+      });
+    }
+    if (!isAdminUser(req.user)) {
+      return res.status(403).json({
+        error: '403 Forbidden: Administrator access is required.',
+        code: 'FORBIDDEN_ADMIN_ONLY',
+      });
+    }
+    return next();
+  };
+
   const optionalAuth = async (req: AuthRequest, _res: Response, next: NextFunction) => {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -72,5 +114,5 @@ export function createAuthMiddleware(verifyToken: TokenVerifier = defaultVerifyT
     return next();
   };
 
-  return { requireAuth, optionalAuth };
+  return { requireAuth, requireAdmin, optionalAuth };
 }

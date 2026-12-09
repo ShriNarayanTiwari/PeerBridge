@@ -1,10 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, User } from 'firebase/auth';
+import { api } from '../lib/api.ts';
 import { auth, googleAuthProvider } from '../lib/firebase.ts';
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
+  isAdmin: boolean;
+  adminLoading: boolean;
   authError: string | null;
   signInWithGoogle: () => Promise<User | null>;
   signOut: () => Promise<void>;
@@ -17,15 +20,54 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminLoading, setAdminLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setLoading(false);
+      if (!nextUser) {
+        setIsAdmin(false);
+        setAdminLoading(false);
+      }
     });
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setIsAdmin(false);
+      setAdminLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setAdminLoading(true);
+
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await api.getAdminMe(token);
+        if (!cancelled) {
+          setIsAdmin(Boolean(res.isAdmin));
+        }
+      } catch {
+        if (!cancelled) {
+          setIsAdmin(false);
+        }
+      } finally {
+        if (!cancelled) {
+          setAdminLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
@@ -48,6 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     setAuthError(null);
+    setIsAdmin(false);
     await firebaseSignOut(auth);
   }, []);
 
@@ -67,6 +110,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         loading,
+        isAdmin,
+        adminLoading,
         authError,
         signInWithGoogle,
         signOut,

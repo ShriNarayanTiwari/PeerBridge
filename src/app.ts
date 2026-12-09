@@ -20,7 +20,14 @@ import {
   updateMeetingDetails,
   updateOwnProfile,
 } from './db/repository.ts';
-import { createAuthMiddleware } from './middleware/auth.ts';
+import {
+  ADMIN_MAX_PAGE_SIZE,
+  getAdminOverview,
+  getAdminRatings,
+  getAdminTablePage,
+  isAdminTableName,
+} from './db/admin-repository.ts';
+import { createAuthMiddleware, isAdminUser } from './middleware/auth.ts';
 import type { AuthRequest, TokenVerifier } from './middleware/auth.ts';
 import { runSmartMatch } from './services/smart-match.ts';
 import type { AvailabilityPreset, SkillLevel } from './types/api.ts';
@@ -134,7 +141,7 @@ export function createApp(options: CreateAppOptions = {}) {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
 
-  const { requireAuth, optionalAuth } = createAuthMiddleware(options.verifyToken);
+  const { requireAuth, requireAdmin, optionalAuth } = createAuthMiddleware(options.verifyToken);
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
@@ -391,6 +398,68 @@ export function createApp(options: CreateAppOptions = {}) {
       const parsed = createFeedbackSchema.parse(req.body);
       const createdFeedback = await submitFeedback(requestId, req.user!.uid, parsed);
       res.status(201).json({ feedback: createdFeedback });
+    } catch (error) {
+      handleRouteError(error, res);
+    }
+  });
+
+  // Read-only Admin Routes (server-side verified Firebase email + ADMIN_EMAILS allowlist)
+  app.get('/api/admin/me', requireAuth, (req: AuthRequest, res: Response) => {
+    res.json({ isAdmin: isAdminUser(req.user) });
+  });
+
+  app.get('/api/admin/overview', requireAuth, requireAdmin, async (_req: AuthRequest, res: Response) => {
+    try {
+      const overview = await getAdminOverview();
+      res.json(overview);
+    } catch (error) {
+      handleRouteError(error, res);
+    }
+  });
+
+  app.get(
+    '/api/admin/tables/:table',
+    requireAuth,
+    requireAdmin,
+    async (req: AuthRequest, res: Response) => {
+      try {
+        const rawTable = String(req.params.table || '').trim().toLowerCase();
+        if (!isAdminTableName(rawTable)) {
+          throw new AppError(
+            400,
+            'Table must be one of: profiles, skills, slots, requests, feedback.',
+            'INVALID_ADMIN_TABLE'
+          );
+        }
+
+        const search = typeof req.query.search === 'string' ? req.query.search.slice(0, 120) : '';
+        const rawPage = typeof req.query.page === 'string' ? Number(req.query.page) : 1;
+        const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+
+        const rawPageSize =
+          typeof req.query.pageSize === 'string' ? Number(req.query.pageSize) : ADMIN_MAX_PAGE_SIZE;
+        const pageSize =
+          Number.isInteger(rawPageSize) && rawPageSize >= 1
+            ? Math.min(ADMIN_MAX_PAGE_SIZE, rawPageSize)
+            : ADMIN_MAX_PAGE_SIZE;
+
+        const result = await getAdminTablePage({
+          table: rawTable,
+          search,
+          page,
+          pageSize,
+        });
+        res.json(result);
+      } catch (error) {
+        handleRouteError(error, res);
+      }
+    }
+  );
+
+  app.get('/api/admin/ratings', requireAuth, requireAdmin, async (_req: AuthRequest, res: Response) => {
+    try {
+      const ratings = await getAdminRatings();
+      res.json(ratings);
     } catch (error) {
       handleRouteError(error, res);
     }
