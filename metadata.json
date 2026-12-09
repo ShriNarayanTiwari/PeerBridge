@@ -1,0 +1,6 @@
+{
+  "name": "PeerBridge",
+  "description": "Peer-to-peer learning platform connecting learners with volunteer peer tutors by subject and available time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
